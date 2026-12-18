@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>The Cellar &amp; Whisky Library</title>
+<title>Sam Sha’s Cellar</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,400;6..96,500&family=EB+Garamond:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
@@ -130,6 +130,28 @@ dl.facts dd{margin:0;font-variant-numeric:tabular-nums}
 body.editing .fab{display:block}
 .toast{position:fixed;left:50%;bottom:calc(80px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:8px 16px;border-radius:999px;font-size:14px;z-index:60;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
+.toast.act{pointer-events:auto;display:flex;gap:14px;align-items:center}
+.toast .undo{border:0;background:none;color:#f3d9b1;text-decoration:underline;padding:0;font-size:14px}
+/* Quick filters */
+.quick{max-width:860px;margin:0 auto;padding:8px 16px 0;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+.quick::-webkit-scrollbar{display:none}
+.quick .opt{white-space:nowrap;font-size:14px;padding:3px 11px}
+.quick .sep{flex:none;width:1px;background:var(--rule);margin:2px 4px}
+body.whisky .quick{display:none}
+/* Welcome gate */
+.gate{position:fixed;inset:0;z-index:100;background:var(--paper);display:flex;align-items:center;justify-content:center;padding:24px}
+.gate[hidden]{display:none}
+.gate form{width:100%;max-width:360px;text-align:center}
+.gate .crest{font-family:var(--display);font-size:13px;letter-spacing:.3em;text-transform:uppercase;color:var(--muted)}
+.gate h1{font-family:var(--display);font-weight:400;font-size:34px;line-height:1.15;margin:10px 0 6px;text-wrap:balance}
+.gate .rule{width:48px;height:1px;background:var(--accent);margin:18px auto}
+.gate p{color:var(--muted);margin:0 0 18px}
+.gate input{width:100%;border:1px solid var(--rule);border-radius:10px;padding:11px 14px;background:var(--wash);font-size:17px;text-align:center}
+body.gated{overflow:hidden}
+.spots{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.spots .opt{font-size:17px;padding:8px 18px}
+.chk{display:flex;gap:10px;align-items:center;margin-top:16px;font-size:16px}
+.chk input{width:20px;height:20px}
 @media (max-width:420px){
   body{font-size:16px}
   .nm .n{font-size:16px}
@@ -142,6 +164,17 @@ body.editing .fab{display:block}
 </style>
 </head>
 <body>
+<div class="gate" id="gate" hidden>
+  <form id="gateForm" autocomplete="off">
+    <div class="crest">Wine list &amp; whisky library</div>
+    <h1>Welcome to Sam Sha’s Cellar</h1>
+    <div class="rule"></div>
+    <p>Password to proceed.</p>
+    <input id="gatePw" type="password" autocomplete="current-password" aria-label="Password" placeholder="Password" required>
+    <p id="gateMsg" class="err" style="margin:8px 0 0"></p>
+    <button class="primary" id="gateGo" type="submit">Enter the cellar</button>
+  </form>
+</div>
 <header id="hdr">
   <div class="top">
     <div class="mark" id="mark">The Cellar<small id="marksub">Wine list</small></div>
@@ -160,6 +193,7 @@ body.editing .fab{display:block}
   <nav class="tabs" id="tabs" aria-label="Sections"></nav>
 </header>
 
+<div class="quick" id="quick" aria-label="Quick filters"></div>
 <div class="summary" id="summary"></div>
 <div class="note" id="status" hidden></div>
 <main id="list"></main>
@@ -208,22 +242,34 @@ function fmtPrice(p){ return p ? "$" + Number(p).toLocaleString("en-AU", {maximu
 function sizeTag(s){ return s && s !== "750ml" ? ({"1.5L":"Magnum","375ml":"Half","350ml":"350ml"}[s] || s) : ""; }
 
 /* ---------- Filter definitions ---------- */
+const COLOURS = ["Red","White","Rosé","Orange","Fortified"];
+const MAIN_COUNTRIES = ["Australia","France","Italy"];
+// Colour and Country come from the Sheet's Colour and Country columns; the fallbacks cover rows not filled in yet.
+function colourOf(d){
+  if (d.colour) return d.colour;
+  return ({Red:"Red", White:"White", Sparkling:"White", "Rosé":"Rosé"})[d.col] || (/port|tawny|muscat|topaque/i.test(d.name) ? "Red" : "White");
+}
+function countryOf(d){
+  const c = d.country || ({Australia:"Australia", Burgundy:"France", "Champagne & France":"France"})[d.sec] || "";
+  return MAIN_COUNTRIES.includes(c) ? c : "Other";
+}
+function spotsOf(d){ return String(d.loc||"").split("/").map(x=>x.trim()).filter(Boolean); }
 const FILTERS = {
   wine: [
+    {key:"colour", label:"Colour", get:colourOf, order:COLOURS},
+    {key:"ctry", label:"Country", get:countryOf, order:["Australia","France","Italy","Other"]},
     {key:"col", label:"Style", get:d=>d.col, order:["Sparkling","White","Red","Rosé","Sweet & Fortified"]},
     {key:"sec", label:"Section", get:d=>d.sec},
     {key:"sub", label:"Region", get:d=>d.sub},
     {key:"grape", label:"Grape", get:d=>d.grape},
     {key:"dw", label:"Drinking window", get:d=>windowStatus(d)?.t || "No window", order:["Drink now","Drink soon","Hold","Past window","No window"]},
     {key:"fmt", label:"Format", get:d=>sizeTag(d.size) || "Bottle", order:["Bottle","Magnum","Half","350ml"]},
-    {key:"loc", label:"Location", get:d=>locZones(d.loc), multi:true},
   ],
   whisky: [
     {key:"sec", label:"Country", get:d=>d.sec},
     {key:"sub", label:"Distillery / group", get:d=>d.sub},
     {key:"style", label:"Style", get:d=>[d.peated?"Peated":"Unpeated", (d.abv>=55?"Cask strength":null)].filter(Boolean), multi:true, order:["Peated","Unpeated","Cask strength"]},
     {key:"age", label:"Age statement", get:d=>!d.age?"No age stated":d.age>=25?"25 years +":d.age>=18?"18–24 years":d.age>=12?"12–17 years":"Under 12", order:["Under 12","12–17 years","18–24 years","25 years +","No age stated"]},
-    {key:"loc", label:"Location", get:d=>String(d.loc||"").split("/").filter(Boolean), multi:true},
   ]
 };
 function locZones(loc){
@@ -249,7 +295,7 @@ function matches(d){
     if (f.vmax && y > f.vmax) return false;
   }
   if (state.q){
-    const hay = [d.name,d.det,d.sec,d.sub,d.vin,d.grape,d.col,d.loc].join(" ").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase();
+    const hay = [d.name,d.det,d.sec,d.sub,d.vin,d.grape,d.col,d.loc,d.country,d.colour].join(" ").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase();
     const terms = state.q.normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase().split(/\s+/).filter(Boolean);
     if (!terms.every(t => hay.includes(t))) return false;
   }
@@ -272,6 +318,14 @@ function sortItems(list){
 }
 
 /* ---------- Render ---------- */
+function renderQuick(all){
+  const q = $("#quick"); if (state.lib !== "wine"){ q.innerHTML = ""; return; }
+  const f = state.f.wine;
+  const have = new Set(all.map(colourOf));
+  const cols = COLOURS.filter(c => c === "Red" || c === "White" || have.has(c));
+  const btn = (k, v) => `<button class="opt" data-qk="${k}" data-v="${esc(v)}" aria-pressed="${(f[k]||[]).includes(v)}">${esc(v)}</button>`;
+  q.innerHTML = cols.map(c=>btn("colour", c)).join("") + `<span class="sep"></span>` + ["Australia","France","Italy","Other"].map(c=>btn("ctry", c)).join("");
+}
 function libItems(){ return state.items.filter(d => d.lib === state.lib && d.qty > 0); }
 function activeCount(){
   const f = state.f[state.lib]; let n = 0;
@@ -293,6 +347,7 @@ function render(){
   const n = activeCount(); const fc = $("#fCount"); fc.hidden = !n; fc.textContent = n;
 
   const all = libItems();
+  renderQuick(all);
   const shown = sortItems(all.filter(matches));
   const bottles = shown.reduce((a,d)=>a+d.qty,0);
   const total = all.reduce((a,d)=>a+d.qty,0);
@@ -440,6 +495,9 @@ function editSheet(d){
   if (wine) h += `
     <label for="e_vin">Vintage<input id="e_vin" value="${esc(d.vin||"")}" placeholder="2019 or NV"></label>
     <label for="e_size">Size<select id="e_size">${["750ml","1.5L","375ml","350ml","3L"].map(s=>`<option ${s===(d.size||"750ml")?"selected":""}>${s}</option>`).join("")}</select></label>
+    <label for="e_colour">Colour<select id="e_colour">${COLOURS.map(s=>`<option ${s===colourOf(d)?"selected":""}>${s}</option>`).join("")}</select></label>
+    <label for="e_country">Country<input id="e_country" list="ctryl" value="${esc(d.country||"")}" placeholder="France"></label>
+    <datalist id="ctryl">${[...new Set(["Australia","France","Italy","USA","Austria",...state.items.map(x=>x.country).filter(Boolean)])].map(s=>`<option value="${esc(s)}">`).join("")}</datalist>
     <label for="e_col">Style<select id="e_col">${["Red","White","Sparkling","Rosé","Sweet & Fortified"].map(s=>`<option ${s===(d.col||"Red")?"selected":""}>${s}</option>`).join("")}</select></label>
     <label for="e_grape">Grape<input id="e_grape" value="${esc(d.grape||"")}"></label>
     <label for="e_price">Paid per bottle (A$)<input id="e_price" type="number" inputmode="decimal" min="0" value="${d.price||""}"></label>
@@ -451,7 +509,7 @@ function editSheet(d){
     <label for="e_age">Age (years)<input id="e_age" type="number" inputmode="numeric" value="${d.age||""}"></label>
     <label class="full" style="flex-direction:row;align-items:center;gap:8px" for="e_peat"><input id="e_peat" type="checkbox" style="width:auto" ${d.peated?"checked":""}> Peated</label>`;
   h += `</form><div class="err" id="eErr"></div><div class="acts">
-    ${isNew?"":`<button class="ghost" id="eDrink">Drank one</button>`}
+    ${isNew?"":`<button class="ghost" id="eDrink">Drank one</button><button class="ghost" id="eMove">Move a bottle</button>`}
     <button class="ghost" id="eSave" style="background:var(--ink);color:var(--paper);border-color:var(--ink)">${isNew?"Add":"Save"}</button>
     ${isNew?"":`<button class="ghost danger" id="eDel">Remove</button>`}
   </div>`;
@@ -460,10 +518,8 @@ function editSheet(d){
   $("#ef").onsubmit = e => { e.preventDefault(); save(); };
   $("#eSave").onclick = save;
   if (!isNew){
-    $("#eDrink").onclick = async () => {
-      const q = Math.max(0, d.qty - 1);
-      if (await write(d.lib, d.id, {...stripId(d), qty:q})) { toast(q ? `${d.name}: ${q} left` : `${d.name}: finished, removed from the list`); closeSheet(); }
-    };
+    $("#eDrink").onclick = () => drinkSheet(d);
+    $("#eMove").onclick = () => moveSheet(d);
     let armed = false;
     $("#eDel").onclick = async () => {
       if (!armed){ armed = true; $("#eDel").textContent = "Tap again to remove"; return; }
@@ -477,7 +533,7 @@ function editSheet(d){
     const num = v => v === "" ? null : Number(v);
     const out = {...stripId(d), lib, name, det:g("e_det").value.trim(), sec, sub, qty: Math.max(0, parseInt(g("e_qty").value)||0), loc:g("e_loc").value.trim()};
     if (wine){
-      Object.assign(out, {vin:g("e_vin").value.trim(), size:g("e_size").value, col:g("e_col").value, grape:g("e_grape").value.trim(), price:num(g("e_price").value)});
+      Object.assign(out, {vin:g("e_vin").value.trim(), size:g("e_size").value, col:g("e_col").value, grape:g("e_grape").value.trim(), price:num(g("e_price").value), colour:g("e_colour").value, country:g("e_country").value.trim()});
       const fr = num(g("e_from").value), to = num(g("e_to").value);
       if ((fr && !to) || (!fr && to) || (fr && to && fr > to)){ $("#eErr").textContent = "Give both drinking-window years, with the first no later than the second."; return; }
       out.from = fr; out.to = to;
@@ -494,6 +550,71 @@ function editSheet(d){
     if (await write(lib, d.id || "", {...out, lib})) { toast(isNew ? "Added" : "Saved"); closeSheet(); }
   }
 }
+/* ---------- Drinking and moving bottles ---------- */
+function drinkSheet(d){
+  const spots = spotsOf(d);
+  if (spots.length < 2 || d.qty <= 1) return drink(d, spots[0] || "", false);
+  let pick = "";
+  openSheet(`<h3>Which spot was it from?</h3>
+    <div style="color:var(--muted);font-style:italic">${esc(d.name)}${d.vin?" "+esc(d.vin):""} · ${d.qty} bottles across ${spots.map(esc).join(" and ")}</div>
+    <div class="spots">${spots.map(x=>`<button class="opt" data-spot="${esc(x)}" aria-pressed="false">${esc(x)}</button>`).join("")}</div>
+    <label class="chk"><input type="checkbox" id="lastIn"> <span id="lastTxt">That was the last bottle in that spot</span></label>
+    <p class="err" id="eErr"></p>
+    <div class="acts"><button class="ghost" id="dBack">Back</button><button class="ghost" id="dGo" style="background:var(--ink);color:var(--paper);border-color:var(--ink)">Drank one</button></div>`);
+  const sb = $("#sheetBody");
+  sb.onclick = e => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.spot){ pick = b.dataset.spot; $("#eErr").textContent = ""; sb.querySelectorAll("[data-spot]").forEach(x=>x.setAttribute("aria-pressed", x===b)); $("#lastTxt").textContent = `That was the last bottle in ${pick}`; }
+    else if (b.id === "dBack") editSheet(d);
+    else if (b.id === "dGo"){ if (!pick){ $("#eErr").textContent = "Pick the spot it came from."; return; } drink(d, pick, $("#lastIn").checked); }
+  };
+}
+async function drink(d, from, lastInSpot){
+  const btns = document.querySelectorAll("#sheetBody .acts button"); btns.forEach(b => b.disabled = true);
+  try {
+    const j = await api({pin: PIN_VALUE, action:"drink", lib:d.lib, id:d.id, from, lastInSpot});
+    if (!j.ok){ if (j.error === "wrong_pin" || j.error === "locked") lockEdit(); if ($("#eErr")) $("#eErr").textContent = ERR[j.error] || "Couldn't save. Try again."; return; }
+    closeSheet();
+    const left = j.qty;
+    let msg = left ? `${d.name}: ${left} left` : `${d.name}: finished`;
+    if (left && lastInSpot && from) msg += `, ${from} cleared`;
+    toast(msg, {label:"Undo", run: async () => {
+      const u = await api({pin: PIN_VALUE, action:"drink", lib:d.lib, id:d.id, undo:true});
+      toast(u.ok ? "Put back" : "Couldn't undo. Fix it in the Sheet."); await refresh();
+    }});
+    await refresh();
+  } catch (e) {
+    if ($("#eErr")) $("#eErr").textContent = "Couldn't save just now. Check the connection and try again.";
+  } finally { btns.forEach(b => b.disabled = false); }
+}
+function moveSheet(d){
+  const spots = spotsOf(d);
+  let from = spots.length === 1 ? spots[0] : "";
+  openSheet(`<h3>Move a bottle</h3>
+    <div style="color:var(--muted);font-style:italic">${esc(d.name)}${d.vin?" "+esc(d.vin):""} · now in ${spots.map(esc).join(" and ") || "no spot set"}</div>
+    ${spots.length > 1 ? `<div class="fg"><h4>From</h4><div class="spots">${spots.map(x=>`<button class="opt" data-spot="${esc(x)}" aria-pressed="false">${esc(x)}</button>`).join("")}</div></div>` : ""}
+    <form class="ef" id="mf" autocomplete="off"><label class="full" for="m_to">To<input id="m_to" placeholder="e.g. B04 or Fridge" required></label></form>
+    ${d.qty > 1 && spots.length ? `<label class="chk"><input type="checkbox" id="lastIn" ${d.qty===1?"checked":""}> <span id="lastTxt">That was the last bottle in ${esc(from || "that spot")}</span></label>` : ""}
+    <p class="err" id="eErr"></p>
+    <div class="acts"><button class="ghost" id="mBack">Back</button><button class="ghost" id="mGo" style="background:var(--ink);color:var(--paper);border-color:var(--ink)">Move</button></div>`);
+  const sb = $("#sheetBody");
+  const go = async () => {
+    const to = $("#m_to").value.trim().toUpperCase().replace(/^FRIDGE$/,"Fridge");
+    if (!to){ $("#eErr").textContent = "Say where it went."; return; }
+    if (spots.length > 1 && !from){ $("#eErr").textContent = "Pick the spot it came from."; return; }
+    const emptied = d.qty === 1 || !spots.length || ($("#lastIn") && $("#lastIn").checked);
+    let next = spots.filter(x => !(emptied && x === from));
+    if (!next.includes(to)) next.push(to);
+    if (await write(d.lib, d.id, {...stripId(d), loc: next.join("/")})){ toast(`Moved to ${to}`); closeSheet(); }
+  };
+  $("#mf").onsubmit = e => { e.preventDefault(); go(); };
+  sb.onclick = e => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.spot){ from = b.dataset.spot; sb.querySelectorAll("[data-spot]").forEach(x=>x.setAttribute("aria-pressed", x===b)); if ($("#lastTxt")) $("#lastTxt").textContent = `That was the last bottle in ${from}`; }
+    else if (b.id === "mBack") editSheet(d);
+    else if (b.id === "mGo") go();
+  };
+}
 function stripId(d){ const o = {...d}; delete o.id; return o; }
 
 async function api(body){
@@ -502,9 +623,14 @@ async function api(body){
 }
 const ERR = {
   wrong_pin: "That PIN isn't right.",
+  wrong_password: "That password isn't right.",
+  guest_locked: "Too many wrong passwords. Try again in 15 minutes.",
+  guest_not_set: "Sign-in isn't set up yet: add GUEST_PASSWORD in the Sheet's script settings.",
   locked: "Too many wrong PINs. Editing is locked for 15 minutes.",
   pin_not_set: "Editing isn't set up yet: add a PIN in the Sheet's script settings.",
   busy: "Another change is being saved. Try again in a moment.",
+  not_found: "That bottle isn't in the Sheet any more. Pull down to refresh.",
+  none_left: "There are no bottles of this left.",
 };
 async function write(lib, id, data){
   const btns = document.querySelectorAll("#sheetBody .acts button"); btns.forEach(b => b.disabled = true);
@@ -555,12 +681,21 @@ document.addEventListener("keydown", e => window.__pinKey && window.__pinKey(e))
 
 /* ---------- Events ---------- */
 function toggleMark(id){ state.marks.has(id) ? state.marks.delete(id) : state.marks.add(id); store.set("marks", [...state.marks]); render(); }
-function toast(t){ const el = $("#toast"); el.textContent = t; el.classList.add("show"); clearTimeout(toast._t); toast._t = setTimeout(()=>el.classList.remove("show"), 2200); }
+function toast(t, action){
+  const el = $("#toast"); el.textContent = t; el.classList.toggle("act", !!action);
+  if (action){ const b = document.createElement("button"); b.className = "undo"; b.textContent = action.label; b.onclick = () => { el.classList.remove("show","act"); action.run(); }; el.appendChild(b); }
+  el.classList.add("show"); clearTimeout(toast._t); toast._t = setTimeout(()=>el.classList.remove("show","act"), action ? 10000 : 2200);
+}
 function setLib(l){ state.lib = l; store.set("lib", l); window.scrollTo(0,0); render(); }
 $("#libWine").onclick = () => setLib("wine");
 $("#libWhisky").onclick = () => setLib("whisky");
 $("#lockBtn").onclick = () => { if (state.editing){ lockEdit(); toast("Locked. Guests can browse safely."); } else pinSheet(); };
 $("#fOpen").onclick = filterSheet;
+$("#quick").onclick = e => {
+  const b = e.target.closest("[data-qk]"); if (!b) return;
+  const f = state.f.wine, arr = f[b.dataset.qk] = f[b.dataset.qk] || [], v = b.dataset.v, i = arr.indexOf(v);
+  i < 0 ? arr.push(v) : arr.splice(i, 1); render();
+};
 $("#addBtn").onclick = () => editSheet({lib: state.lib, qty: 1});
 let qt; $("#q").oninput = e => { clearTimeout(qt); qt = setTimeout(()=>{ state.q = e.target.value.trim(); render(); }, 120); };
 $("#list").onclick = e => {
@@ -589,22 +724,52 @@ window.addEventListener("resize", setHdr);
 /* ---------- Data ---------- */
 function status(t){ const s = $("#status"); s.hidden = !t; s.textContent = t || ""; }
 function load(list){ state.items = list; state.loaded = true; status(""); render(); }
+/* Guest sign-in: the password is checked by the Sheet's script, never stored in this page.
+   A device that signed in stays signed in for 30 days. */
+const GUEST_DAYS = 30;
+function guestPw(){ const g = store.get("guest", null); return g && g.until > Date.now() ? g.pw : null; }
+function showGate(msg){
+  state.items = []; state.loaded = false; store.set("cache", null);
+  $("#gate").hidden = false; document.body.classList.add("gated");
+  $("#gateMsg").textContent = msg || ""; setTimeout(() => $("#gatePw").focus(), 50);
+}
+$("#gateForm").onsubmit = async e => {
+  e.preventDefault();
+  const pw = $("#gatePw").value.trim(); if (!pw) return;
+  $("#gateGo").disabled = true; $("#gateMsg").textContent = "Opening the cellar…";
+  try {
+    const j = await api({action: "guest", password: pw});
+    if (!j.ok){ $("#gateMsg").textContent = ERR[j.error] || "Couldn't sign in. Try again."; return; }
+    store.set("guest", {pw, until: Date.now() + GUEST_DAYS * 864e5});
+    $("#gate").hidden = true; document.body.classList.remove("gated"); $("#gatePw").value = "";
+    useList(j);
+    if (PIN_VALUE) refresh();
+  } catch (err) { $("#gateMsg").textContent = "Couldn't reach the cellar. Check the connection."; }
+  finally { $("#gateGo").disabled = false; }
+};
 async function fetchList(){
   if (PIN_VALUE){
     const j = await api({pin: PIN_VALUE, action: "list"});
     if (j.ok) return j;
     if (j.error === "wrong_pin" || j.error === "locked") lockEdit();
   }
-  const r = await fetch(API);
-  return r.json();
+  const pw = guestPw();
+  if (!pw) return {ok:false, error:"login"};
+  return api({action: "guest", password: pw});
+}
+function useList(j){
+  const items = [...j.wine.map(x => ({...x, lib: "wine"})), ...j.whisky.map(x => ({...x, lib: "whisky"}))];
+  store.set("cache", items.map(PUBLIC_FIELDS_ONLY));
+  load(items);
 }
 async function refresh(){
   try {
     const j = await fetchList();
+    if (j && !j.ok && ["login","wrong_password","guest_locked"].includes(j.error) && !PIN_VALUE){
+      store.set("guest", null); showGate(j.error === "login" ? "" : ERR[j.error]); return;
+    }
     if (!j || !j.ok) throw j;
-    const items = [...j.wine.map(x => ({...x, lib: "wine"})), ...j.whisky.map(x => ({...x, lib: "whisky"}))];
-    store.set("cache", items.map(PUBLIC_FIELDS_ONLY));
-    load(items);
+    useList(j);
   } catch (e) {
     status(state.loaded ? "Couldn't refresh. This is the last copy loaded." : "The list couldn't be loaded. Check the connection and reload.");
   }
@@ -612,8 +777,11 @@ async function refresh(){
 let NOTES = store.get("notes", {});
 fetch("notes.json", {cache: "no-cache"}).then(r => r.ok ? r.json() : null).then(j => { if (j){ NOTES = j; store.set("notes", j); } }).catch(()=>{});
 const cached = store.get("cache", null);
-if (cached && cached.length) load(cached); else { render(); status("Opening the cellar…"); }
-refresh();
+if (!guestPw() && !PIN_VALUE) { render(); showGate(); }
+else {
+  if (cached && cached.length) load(cached); else { render(); status("Opening the cellar…"); }
+  refresh();
+}
 </script>
 </body>
 </html>
